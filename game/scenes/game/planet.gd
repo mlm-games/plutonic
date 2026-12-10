@@ -59,7 +59,7 @@ func _physics_process(_delta: float) -> void:
 	if is_merging or not has_been_shot or tier >= C.PlanetType.SUN:
 		return
 	for other in get_colliding_bodies():
-		if other is Planet and other.has_been_shot and not other.is_merging and other.tier == tier:
+		if other is Planet and _can_merge_with(other):
 			touching[other] = true
 			_attempt_merge(other)
 			break
@@ -69,8 +69,11 @@ func _on_body_entered(other: Node) -> void:
 		return
 	if other is Planet and other.has_been_shot and not other.is_merging:
 		touching[other] = true
-		if other.tier == tier and tier < C.PlanetType.SUN:
+		if _can_merge_with(other):
 			_attempt_merge(other)
+
+func _can_merge_with(other: Planet) -> bool:
+	return other.has_been_shot and not other.is_merging and other.tier == tier and tier < C.PlanetType.SUN
 
 func _on_body_exited(other: Node) -> void:
 	if not has_been_shot:
