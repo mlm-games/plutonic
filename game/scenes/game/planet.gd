@@ -50,6 +50,20 @@ func _update_visuals() -> void:
 	physics_material_override.friction = C.PLANET_FRICTION
 	physics_material_override.bounce = C.PLANET_BOUNCE
 
+func _physics_process(_delta: float) -> void:
+	# Safety net: body_entered only fires when contact begins, so pairs that
+	# come to rest touching (contact began before release, or the entered
+	# handler lost the instance-id tiebreak) would never merge. Re-check
+	# current contacts each tick; the instance-id guard in _attempt_merge
+	# still ensures only one side handles it.
+	if is_merging or not has_been_shot or tier >= C.PlanetType.SUN:
+		return
+	for other in get_colliding_bodies():
+		if other is Planet and other.has_been_shot and not other.is_merging and other.tier == tier:
+			touching[other] = true
+			_attempt_merge(other)
+			break
+
 func _on_body_entered(other: Node) -> void:
 	if is_merging or not has_been_shot:
 		return
