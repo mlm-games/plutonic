@@ -98,13 +98,20 @@ const PLANET_BOUNCE := 0.2
 
 const BUBBLE_RADIUS := 400.0
 const BUBBLE_CENTER := Vector2(540, 712)
-const BUBBLE_MAX_PLANET_SIZE := 0.4 # Largest planet may use this share of the bubble radius
-const BUBBLE_EXPAND_TIME := 0.6
+# The ring grows when the big tiers appear, but stays inside the 1080px-wide viewport.
+const BUBBLE_JUPITER_RADIUS := 500.0
+const BUBBLE_SUN_RADIUS := 520.0
+const BUBBLE_EXPAND_TIME := 0.35
 
 
 static func bubble_radius_for_tier(tier: int) -> float:
-	var safe_tier := clampi(tier, 0, PLANET_RADII.size() - 1)
-	return maxf(BUBBLE_RADIUS, PLANET_RADII[safe_tier] / BUBBLE_MAX_PLANET_SIZE)
+	match tier:
+		PlanetType.JUPITER:
+			return BUBBLE_JUPITER_RADIUS
+		PlanetType.SUN:
+			return BUBBLE_SUN_RADIUS
+		_:
+			return BUBBLE_RADIUS
 
 
 static func gravity_acceleration(pos: Vector2) -> Vector2:

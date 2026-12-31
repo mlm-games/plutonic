@@ -17,6 +17,8 @@ var next_planet_tier: int = 0:
 var is_aiming := false
 var aim_start_pos := Vector2.ZERO
 var aim_current_pos := Vector2.ZERO
+var _is_touch_aiming := false
+var _aim_pointer_index := -1 # -1 = mouse; >= 0 = InputEventScreenTouch.index
 
 # Controller support
 var controller_aim_angle := -PI / 2 # starts upward toward center
@@ -30,6 +32,12 @@ const CHARGE_RATE := 0.8 # Power per second
 const SHOOTER_DISTANCE := 480.0 # Distance from bubble center
 const TRAJECTORY_SEGMENTS := 20
 const TRAJECTORY_TIME := 0.8
+
+# Keep system edge gestures (Android back / navigation bar) from starting or
+# firing a slingshot shot. In the 1080x1920 viewport 84px is ~28dp on a 360dp
+# phone, covering Android's back-gesture edge zone.
+const EDGE_EXCLUSION_X := 84.0
+const EDGE_EXCLUSION_Y := 64.0
 
 func _ready() -> void:
 	trajectory_line.visible = false
@@ -83,25 +91,69 @@ func restore_from_save(data: Dictionary) -> void:
 func get_next_planet_tier() -> int:
 	return next_planet_tier
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		cancel_aim()
+
+func _is_in_edge_exclusion(pos: Vector2) -> bool:
+	var vp_size := get_viewport_rect().size
+	return (
+		pos.x < EDGE_EXCLUSION_X
+		or pos.x > vp_size.x - EDGE_EXCLUSION_X
+		or pos.y < EDGE_EXCLUSION_Y
+		or pos.y > vp_size.y - EDGE_EXCLUSION_Y
+	)
+
+func cancel_aim() -> void:
+	_cancel_touch_aim()
+	controller_charging = false
+	controller_power = 0.0
+	is_aiming = false
+	trajectory_line.visible = false
+
+func _cancel_touch_aim() -> void:
+	_is_touch_aiming = false
+	_aim_pointer_index = -1
+	is_aiming = false
+	trajectory_line.visible = false
+
 func _input(event: InputEvent) -> void:
 	if not GameManager.is_game_active or current_planet == null:
 		return
 
-	if event is InputEventMouseButton or event is InputEventScreenTouch:
-		var pressed: bool = event.pressed if event is InputEventMouseButton else event.pressed
-		var pos: Vector2 = event.position
-
-		if pressed:
-			_start_touch_aim(pos)
-		else:
-			if is_aiming:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			if not _is_in_edge_exclusion(mb.position):
+				_start_touch_aim(mb.position, -1)
+		elif _is_touch_aiming and _aim_pointer_index == -1:
+			if _is_in_edge_exclusion(mb.position):
+				_cancel_touch_aim()
+			else:
 				_release_touch_shot()
 
-	elif event is InputEventMouseMotion or event is InputEventScreenDrag:
-		if is_aiming:
-			var pos: Vector2 = event.position
-			_update_touch_aim(pos)
-	
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			if not _is_in_edge_exclusion(st.position) and not _is_touch_aiming and not controller_charging:
+				_start_touch_aim(st.position, st.index)
+		elif _is_touch_aiming and _aim_pointer_index == st.index:
+			if _is_in_edge_exclusion(st.position):
+				_cancel_touch_aim()
+			else:
+				_release_touch_shot()
+
+	elif event is InputEventMouseMotion:
+		if _is_touch_aiming and _aim_pointer_index == -1:
+			_update_touch_aim(event.position)
+
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if _is_touch_aiming and _aim_pointer_index == sd.index:
+			_update_touch_aim(sd.position)
+
 	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		is_using_controller = true
 
@@ -126,6 +178,7 @@ func _handle_controller_input(delta: float) -> void:
 	controller_aim_angle = wrapf(controller_aim_angle, -PI, PI)
 	
 	if charge_pressed and not is_aiming:
+		_cancel_touch_aim()
 		controller_charging = true
 		is_using_controller = true
 		is_aiming = true
@@ -172,8 +225,10 @@ func _release_controller_shot() -> void:
 	_shoot(direction, power)
 	controller_power = 0.0
 
-func _start_touch_aim(pos: Vector2) -> void:
+func _start_touch_aim(pos: Vector2, pointer_index: int) -> void:
 	is_using_controller = false
+	_is_touch_aiming = true
+	_aim_pointer_index = pointer_index
 	is_aiming = true
 	aim_start_pos = pos
 	aim_current_pos = pos
@@ -184,6 +239,8 @@ func _update_touch_aim(pos: Vector2) -> void:
 	_update_touch_trajectory()
 
 func _release_touch_shot() -> void:
+	_is_touch_aiming = false
+	_aim_pointer_index = -1
 	is_aiming = false
 	trajectory_line.visible = false
 

@@ -13,6 +13,7 @@ var _escaped_planets: Dictionary = {}
 var _is_warning_active := false
 var _base_visual_scale := Vector2.ONE
 var _target_radius := C.BUBBLE_RADIUS
+var _visual_radius := C.BUBBLE_RADIUS
 var _expand_tween: Tween = null
 var _warning_shape: CircleShape2D = null
 
@@ -37,17 +38,22 @@ func _physics_process(delta: float) -> void:
 
 func _check_planets(delta: float) -> void:
 	var planets_in_danger := 0
-	var largest_tier := 0
 	_cleanup_planets()
-	
+
+	# Expand before evaluating boundaries so a newly merged big planet is judged
+	# against the new ring size on its very first frame (no tween lag / unfair death).
+	_expand_for_tier(_largest_shot_tier())
+
 	for planet: Planet in get_tree().get_nodes_in_group("planets"):
 		if not planet.has_been_shot:
 			continue
-		largest_tier = maxi(largest_tier, planet.tier)
-		
+
 		var distance := global_position.distance_to(planet.global_position)
-		var planet_radius: float = C.PLANET_RADII[planet.tier]
-		var outside := distance + planet_radius > radius
+		# Only the planet's center has to remain inside the ring. Requiring the
+		# entire disc to fit penalized large planets disproportionately: Jupiter
+		# rests against the central peg at ~244px, leaving almost no room in a
+		# 460px ring once other planets push on it.
+		var outside := distance > radius
 		
 		if outside:
 			if not planet.touching.is_empty():
@@ -87,7 +93,12 @@ func _check_planets(delta: float) -> void:
 		_is_warning_active = should_warn
 		_update_visual_warning_state()
 
-	_expand_for_tier(largest_tier)
+func _largest_shot_tier() -> int:
+	var largest_tier := 0
+	for planet: Planet in get_tree().get_nodes_in_group("planets"):
+		if planet.has_been_shot:
+			largest_tier = maxi(largest_tier, planet.tier)
+	return largest_tier
 
 func _cleanup_planets() -> void:
 	for planet in _planets_outside.keys():
@@ -103,17 +114,23 @@ func _expand_for_tier(tier: int) -> void:
 		return
 
 	_target_radius = target
+	# Gameplay radius grows immediately; only the visual ring eases to the new size.
+	_set_radius(target)
 	if _expand_tween:
 		_expand_tween.kill()
 	_expand_tween = create_tween()
-	_expand_tween.tween_method(_set_radius, radius, target, C.BUBBLE_EXPAND_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_expand_tween.tween_method(_set_visual_radius, _visual_radius, target, C.BUBBLE_EXPAND_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _set_radius(value: float) -> void:
 	radius = value
 	_apply_radius()
 
+func _set_visual_radius(value: float) -> void:
+	_visual_radius = value
+	_apply_radius()
+
 func _apply_radius() -> void:
-	bubble_visual.scale = _base_visual_scale * (radius / C.BUBBLE_RADIUS)
+	bubble_visual.scale = _base_visual_scale * (_visual_radius / C.BUBBLE_RADIUS)
 	if _warning_shape:
 		_warning_shape.radius = radius + C.BOUNDARY_CHECK_MARGIN
 
@@ -135,6 +152,7 @@ func restore_radius(value: float) -> void:
 		_expand_tween = null
 	_target_radius = saved_radius
 	_set_radius(saved_radius)
+	_set_visual_radius(saved_radius)
 
 func is_position_inside(pos: Vector2, margin: float = 0.0) -> bool:
 	return global_position.distance_to(pos) <= radius - margin
